@@ -1,0 +1,68 @@
+# Week 1–2 infra: Langfuse (self-hosted) + Postgres (with pgvector) + Redis.
+# Bring up with: docker compose -f infra/docker-compose.yml up -d
+#
+# Then create the Langfuse org/project in the UI at LANGFUSE_HOST and paste
+# the issued public/secret keys into .env.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orchestra
+      POSTGRES_PASSWORD: orchestra
+      POSTGRES_DB: orchestra
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orchestra -d orchestra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # Langfuse shares the Postgres instance on a separate database so we only
+  # run one Postgres in the MVP. Split it out if/when traces compete with
+  # application writes for connections.
+  langfuse-db-init:
+    image: postgres:16-alpine
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint:
+      - sh
+      - -c
+      - |
+        PGPASSWORD=orchestra psql -h postgres -U orchestra -d orchestra -tc \
+          "SELECT 1 FROM pg_database WHERE datname='langfuse'" | grep -q 1 || \
+        PGPASSWORD=orchestra createdb -h postgres -U orchestra langfuse
+
+  langfuse:
+    image: langfuse/langfuse:2
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      langfuse-db-init:
+        condition: service_completed_successfully
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://orchestra:orchestra@postgres:5432/langfuse
+      NEXTAUTH_SECRET: change-me-in-prod
+      SALT: change-me-in-prod
+      NEXTAUTH_URL: http://localhost:3000
+      TELEMETRY_ENABLED: "false"
+
+volumes:
+  postgres_data:
+  redis_data:

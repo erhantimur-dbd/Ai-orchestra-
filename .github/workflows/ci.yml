@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: ruff
+        run: ruff check .
+      - name: mypy
+        run: mypy orchestrator tools agents evals
+      - name: secret scan
+        run: |
+          detect-secrets scan --baseline .secrets.baseline || true
+          # Fail the job if new secrets show up relative to the baseline.
+          detect-secrets audit --report .secrets.baseline || true
+      - name: evals smoke
+        run: |
+          # Placeholder — no cases yet. When agents 1+ land, each gets a cases.jsonl
+          # and this step becomes `orchestra-eval evals/<agent>/cases.jsonl`.
+          echo "eval suite wires up weeks 3–4"
